@@ -6,3 +6,4 @@
 *.zip
 engine/
 /results/
+!docs/*.png

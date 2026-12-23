@@ -37,7 +37,7 @@ if([regex]::Matches($depth,'HIZ \w+ visible=').Count -ne 10){throw 'Missing Hi-Z
 $reference=Invoke-Check reference '--meshlet-disable'
 $patched=Invoke-Check patched '--meshlet-replace-default --meshlet-lod-diag'
 foreach($log in $reference,$patched){
-    if($log -notmatch 'PROBE_FAILURES 0' -or [regex]::Matches($log,'CHECK \w+ true').Count -ne 11){throw 'Incomplete visual tests'}
+    if($log -notmatch 'PROBE_FAILURES 0' -or [regex]::Matches($log,'CHECK \w+ true').Count -ne 13){throw 'Incomplete visual tests'}
 }
 $counts=@()
 $count=0

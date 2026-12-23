@@ -102,6 +102,34 @@ func _ready():
 	var mirrored:=await sample_scene("mirrored",Vector3.ZERO)
 	check("mirrored",mirrored.r>.4)
 	plane.hide()
+	# A flat tinted sample should stay green through both material pipelines.
+	var tint=StandardMaterial3D.new()
+	tint.vertex_color_use_as_albedo=true
+	var st=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for point in [Vector3(-3,3,0),Vector3(3,3,0),Vector3(0,-3,0)]:
+		st.set_normal(Vector3.BACK)
+		st.set_color(Color(.02,.65,.02))
+		st.add_vertex(point)
+	st.index()
+	st.set_material(tint)
+	var sample=MeshInstance3D.new()
+	sample.mesh=st.commit()
+	add_child(sample)
+	var colored:=await sample_scene("vertex_color",Vector3.ZERO)
+	check("vertex_color",colored.g>colored.r+.32)
+	sample.hide()
+	world.environment.volumetric_fog_density=.28
+	world.environment.volumetric_fog_ambient_inject=0
+	world.environment.volumetric_fog_albedo=Color.BLACK
+	world.environment.volumetric_fog_emission=Color.BLACK
+	world.environment.volumetric_fog_temporal_reprojection_enabled=false
+	world.environment.volumetric_fog_enabled=true
+	wall.show()
+	var mist:=await sample_scene("fog",Vector3.ZERO)
+	check("fog",mist.g<front.g*.65)
+	world.environment.volumetric_fog_enabled=false
+	wall.hide()
 	var sphere:=SphereMesh.new()
 	sphere.radial_segments=256
 	sphere.rings=128
