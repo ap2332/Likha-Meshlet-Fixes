@@ -1,0 +1,7 @@
+.godot/
+*.uid
+*.png
+*.log
+*.exe
+*.zip
+engine/

@@ -1,8 +1,52 @@
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 786afc9..81f9317 100644
+index 786afc9..1b8397b 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-@@ -2009,6 +2009,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+@@ -359,14 +359,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
+ 			continue;
+ 		}
+ 
+-		// Also skip meshlet-replaceable INSTANCE_MESH surfaces in the main DEPTH pre-pass (PASS_MODE_DEPTH
+-		// / _NORMAL_ROUGHNESS only - PASS_MODE_SHADOW is separate, so they still cast shadows). The meshlet
+-		// late pass writes their depth itself with NO bias, so they own their depth cleanly: the color pass
+-		// ties exactly against itself (no self-tie holes) and depth-tests against the real world depth (no
+-		// see-through). In place, not a list rebuild, for the same repeat-grouping reason as above.
+-		// INSTANCE_MESH only: MultiMesh flora stays in the depth pre-pass (it keeps the bias band-aid and
+-		// its normal_roughness for screen-space SSAO/SVOGI - see the per-instance bias in meshlet_render.glsl).
+-		if (meshlet_replace_default_active && (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) && meshlet_replace_skip_set.has(const_cast<GeometryInstanceSurfaceDataCache *>(surf)) && surf->owner->data->base_type == RSE::INSTANCE_MESH) {
++		// Mesh and MultiMesh share the same unbiased depth writer. Keep shadow passes intact.
++		if (meshlet_replace_default_active && (p_pass_mode == PASS_MODE_DEPTH || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS || p_pass_mode == PASS_MODE_DEPTH_NORMAL_ROUGHNESS_VOXEL_GI) && meshlet_replace_skip_set.has(const_cast<GeometryInstanceSurfaceDataCache *>(surf))) {
+ 			continue;
+ 		}
+ 
+@@ -1899,7 +1893,7 @@ uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_mater
+ 		// rendering instead of getting a wrong-looking default-white material).
+ 		r_qualifies = albedo_v.get_type() != Variant::NIL;
+ 		if (albedo_v.get_type() != Variant::NIL) {
+-			Color albedo = albedo_v.operator Color();
++			Color albedo = albedo_v.operator Color().srgb_to_linear();
+ 			data.albedo[0] = albedo.r;
+ 			data.albedo[1] = albedo.g;
+ 			data.albedo[2] = albedo.b;
+@@ -1919,7 +1913,7 @@ uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_mater
+ 		}
+ 		Variant emission_v = material_storage->material_get_param(material_rid, "emission");
+ 		if (emission_v.get_type() != Variant::NIL) {
+-			Color emission = emission_v.operator Color();
++			Color emission = emission_v.operator Color().srgb_to_linear();
+ 			Variant emission_energy_v = material_storage->material_get_param(material_rid, "emission_energy");
+ 			float energy = emission_energy_v.get_type() != Variant::NIL ? (float)emission_energy_v : 1.0f;
+ 			data.emission[0] = emission.r * energy;
+@@ -1946,7 +1940,7 @@ uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_mater
+ 				return 0xFFFFFFFF;
+ 			}
+ 			RID texture_rid = (RID)tv;
+-			RID rd_tex = texture_storage->texture_get_rd_texture(texture_rid);
++			RID rd_tex = texture_storage->texture_get_rd_texture(texture_rid, !use_virtual_textures && p_param == SNAME("texture_albedo"));
+ 			if (use_virtual_textures) {
+ 				String path = RS::get_singleton()->texture_get_path(texture_rid);
+ 				if (path.get_extension() == "svt") {
+@@ -2009,6 +2003,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
  		return result;
  	}
  
@@ -10,7 +54,16 @@ index 786afc9..81f9317 100644
  	uint32_t count = MIN((uint32_t)p_render_data->lights->size(), MESHLET_MAX_LIGHTS);
  	for (uint32_t i = 0; i < count; i++) {
  		RID light_instance = (*p_render_data->lights)[i];
-@@ -2031,6 +2032,13 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+@@ -2017,7 +2012,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+ 		RSE::LightType type = light_storage->light_get_type(base_light);
+ 
+ 		MeshletLightGPU light;
+-		Color color = light_storage->light_get_color(base_light);
++		Color color = light_storage->light_get_color(base_light).srgb_to_linear();
+ 		float energy = light_storage->light_get_param(base_light, RSE::LIGHT_PARAM_ENERGY);
+ 		// Matches LightStorage's own light data setup (light_storage.cpp, both the directional and
+ 		// omni/spot paths) - non-physical-light-units energy gets multiplied by PI to compensate
+@@ -2031,6 +2026,13 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
  		light.color[2] = color.b * energy;
  
  		if (type == RSE::LIGHT_DIRECTIONAL) {
@@ -24,6 +77,57 @@ index 786afc9..81f9317 100644
  			light.is_directional = 1;
  			Vector3 direction = light_transform.basis.xform(Vector3(0, 0, -1)).normalized();
  			light.direction[0] = direction.x;
+@@ -2234,11 +2236,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
+ 		if (is_mesh) {
+ 			uint32_t instance_index = (uint32_t)meshlet_scan_instance_transforms.size();
+ 			meshlet_scan_instance_transforms.push_back(inst->transform);
+-			// Bit 31 = "owns its own depth": plain INSTANCE_MESH meshlet objects are skipped from
+-			// Forward+'s depth pre-pass (below), so the late pass writes their depth alone and the
+-			// shader applies no depth bias - eliminating the self-tie holes + see-through. (Material
+-			// slots are small, so bit 31 is always free.) MultiMesh flora below leaves it clear: it
+-			// stays in the depth pre-pass and keeps the bias band-aid, unchanged.
++			// Bit 31 marks a surface with meshlet-owned depth.
+ 			meshlet_scan_material_ids.push_back(material_id | 0x80000000u);
+ 			RendererRD::MeshletCuller::InstanceMeshletRange r;
+ 			r.instance_index = instance_index;
+@@ -2267,7 +2265,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
+ 				Transform3D world_i = inst->transform * mesh_storage->_multimesh_instance_get_transform(mm, i);
+ 				uint32_t instance_index = (uint32_t)meshlet_scan_instance_transforms.size();
+ 				meshlet_scan_instance_transforms.push_back(world_i);
+-				meshlet_scan_material_ids.push_back(material_id);
++				meshlet_scan_material_ids.push_back(material_id | 0x80000000u);
+ 				RendererRD::MeshletCuller::InstanceMeshletRange r;
+ 				r.instance_index = instance_index;
+ 				r.meshlet_offset = range.offset;
+@@ -2494,7 +2492,10 @@ void RenderForwardClustered::_render_meshlet_early_depth_pass(RenderDataRD *p_re
+ 	RID last_frame_hiz_texture = p_render_buffers->get_texture(RB_SCOPE_MESHLET_HIZ, last_frame_hiz_name);
+ 	uint32_t last_frame_hiz_mip_count = p_render_buffers->get_texture_format(RB_SCOPE_MESHLET_HIZ, last_frame_hiz_name).mipmaps;
+ 	Transform3D prev_camera_transform = p_render_data->scene_data->prev_cam_transform;
+-	Projection prev_projection = p_render_data->scene_data->prev_cam_projection;
++	Projection correction;
++	correction.set_depth_correction(p_render_data->scene_data->flip_y);
++	correction.add_jitter_offset(p_render_data->scene_data->prev_taa_jitter);
++	Projection prev_projection = correction * p_render_data->scene_data->prev_cam_projection;
+ 	RendererRD::MeshletCuller::CullResult occlusion_result = meshlet_culler->occlude(transforms_buffer, frustum_result, last_frame_hiz_texture, last_frame_hiz_mip_count, prev_camera_transform, prev_projection, screen_size, MESHLET_LIVE_CAPACITY);
+ 
+ 	RendererRD::MeshletCuller::IndirectDrawResult draws = meshlet_culler->emit_indirect_draws(occlusion_result, MESHLET_LIVE_CAPACITY);
+diff --git a/servers/rendering/renderer_rd/meshlet_culler.cpp b/servers/rendering/renderer_rd/meshlet_culler.cpp
+index 55f5fb0..966c325 100644
+--- a/servers/rendering/renderer_rd/meshlet_culler.cpp
++++ b/servers/rendering/renderer_rd/meshlet_culler.cpp
+@@ -508,8 +508,10 @@ MeshletCuller::CullResult MeshletCuller::occlude(RID p_transforms_buffer, const
+ 	push_constant.proj_z_b = p_projection.columns[3][2];
+ 	push_constant.screen_size[0] = (float)p_screen_size.width;
+ 	push_constant.screen_size[1] = (float)p_screen_size.height;
+-	push_constant.pad1[0] = 0;
+-	push_constant.pad1[1] = 0;
++	// Include asymmetric frusta and temporal jitter in the Hi-Z footprint.
++	push_constant.pad1[0] = -p_projection.columns[2][0];
++	push_constant.pad1[1] = -p_projection.columns[2][1];
++	push_constant.pad0 = p_projection.is_orthogonal() ? 1u : 0u;
+ 
+ 	// Indirect: dispatch ceil(frustum survivors / 64), not the fixed capacity.
+ 	_build_dispatch_args(p_frustum_result.visible_buffer, p_frustum_result.max_visible, 64);
 diff --git a/servers/rendering/renderer_rd/meshlet_renderer.cpp b/servers/rendering/renderer_rd/meshlet_renderer.cpp
 index d0ae96f..bbc0691 100644
 --- a/servers/rendering/renderer_rd/meshlet_renderer.cpp
@@ -110,11 +214,214 @@ index 31fc32b..31cf0d3 100644
  	RID material_sampler; // Linear-with-mipmaps, repeat + anisotropy - for the material-texture array
  			// (binding 14). Tiling textures need repeat (unlike the clamp radiance sampler).
  	RID pool_sampler; // Linear, CLAMP, no mips - for the VT page pool (binding 14 in the VT variant).
+diff --git a/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl b/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl
+index 7222029..286e8e9 100644
+--- a/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl
++++ b/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl
+@@ -61,21 +61,45 @@ layout(set = 0, binding = 4, std430) restrict buffer VisibleMeshlets {
+ }
+ visible_meshlets;
+ 
+-// Tight epsilon for camera-plane (clip_w) degeneracy checks only - unrelated to the occlusion
+-// margin floor below.
+ const float EPSILON = 1e-5;
+ 
+-// Floor for the occlusion comparison's adaptive margin (see below) - NOT the same as EPSILON
+-// above. The adaptive component (derived from a meshlet's own near-to-far device-Z extent)
+-// shrinks toward zero for small/distant objects, since reversed-Z compresses far-away depth into
+-// an increasingly tiny numeric range - confirmed via a real stress scene (many small, distant
+-// instances) where the pure-adaptive version (effectively falling back near a ~1e-5 floor for
+-// those) reproduced the original self-occlusion bug, just for small/far objects instead of large/
+-// near ones. 2e-3 was chosen empirically: large enough to absorb that precision gap, but still
+-// smaller than a genuine occlusion gap between two meaningfully-different-distance objects (the
+-// self-test's "distance 4 occluder vs. distance 8 occludee" case has a real gap of ~0.006).
+-// Relaxed to 0.05 to absorb double-precision translation drift between Forward+ and Meshlet passes
+-const float OCCLUSION_MARGIN_FLOOR = 5e-2;
++// A sample must cover every touched cell. Each mip texel is the reversed-Z
++// minimum over a 2^(mip+1) square in the original depth buffer.
++bool covered(vec3 center, float radius) {
++	if (params.pad0 != 0u || -center.z <= radius + EPSILON) {
++		return false;
++	}
++	float near_w = -center.z - radius;
++	vec2 scale = vec2(params.proj_x_scale, params.proj_y_scale);
++	vec2 proj = center.xy * scale / -center.z;
++	vec2 ndc = proj + vec2(params.pad1[0], params.pad1[1]);
++	// Bound change of both numerator and denominator across the sphere.
++	vec2 reach = (abs(scale) + abs(proj)) * radius / near_w;
++	vec2 pixels = 0.5 * vec2(params.screen_size[0], params.screen_size[1]);
++	vec2 lo = (ndc + 1.0 - reach) * pixels - 1.0;
++	vec2 hi = (ndc + 1.0 + reach) * pixels + 1.0;
++	if (any(lessThan(lo, vec2(0.0))) || any(greaterThanEqual(hi, pixels * 2.0))) {
++		return false;
++	}
++	vec2 span = hi - lo;
++	int mip = max(0, int(ceil(log2(max(span.x, span.y)))) - 1);
++	if (mip >= int(params.hiz_mip_count)) {
++		return false;
++	}
++	float step_size = exp2(float(mip + 1));
++	ivec2 a = ivec2(floor(lo / step_size));
++	ivec2 b = ivec2(floor(hi / step_size));
++	// Odd-sized reductions can drop the last row or column. Never clamp
++	// an uncovered edge to its neighbour and treat that as an occluder.
++	if (any(greaterThanEqual(b, textureSize(hiz_texture, mip))) || any(greaterThan(b - a, ivec2(1)))) {
++		return false;
++	}
++	float z = min(texelFetch(hiz_texture, a, mip).r, texelFetch(hiz_texture, b, mip).r);
++	z = min(z, texelFetch(hiz_texture, ivec2(a.x, b.y), mip).r);
++	z = min(z, texelFetch(hiz_texture, ivec2(b.x, a.y), mip).r);
++	float nearest = params.proj_z_b / near_w - params.proj_z_a;
++	return nearest + EPSILON < z;
++}
+ 
+ void main() {
+ 	uint idx = gl_GlobalInvocationID.x;
+@@ -99,82 +123,7 @@ void main() {
+ 
+ 	vec4 view_pos = params.view_matrix * vec4(world_center, 1.0);
+ 
+-	// Camera looks down -Z in view space, so the point of the sphere nearest the camera has the
+-	// largest (least negative) view-space Z.
+-	float nearest_view_z = view_pos.z + world_radius;
+-	float clip_w_nearest = -nearest_view_z;
+-	if (clip_w_nearest <= EPSILON) {
+-		// Nearest point is at/behind the camera plane - the projection math below breaks down;
+-		// conservatively treat as visible rather than risk a false occlusion (pop-in).
+-		uint slot = atomicAdd(visible_meshlets.count, 1);
+-		if (slot < params.max_visible) {
+-			visible_meshlets.data[slot] = item;
+-		}
+-		return;
+-	}
+-	float nearest_device_z = (nearest_view_z * params.proj_z_a + params.proj_z_b) / clip_w_nearest;
+-
+-	// Screen-space footprint, using the (unshifted) sphere center for the sample position/size -
+-	// an approximation, consistent with Pass B's frustum test's own approximations.
+-	float clip_w_center = -view_pos.z;
+-	if (clip_w_center <= EPSILON) {
+-		uint slot = atomicAdd(visible_meshlets.count, 1);
+-		if (slot < params.max_visible) {
+-			visible_meshlets.data[slot] = item;
+-		}
+-		return;
+-	}
+-	vec2 ndc = vec2(view_pos.x * params.proj_x_scale, view_pos.y * params.proj_y_scale) / clip_w_center;
+-	vec2 uv = ndc * 0.5 + 0.5;
+-
+-	// abs() because the engine's depth-corrected projection flips Y (proj_y_scale is negative) -
+-	// a screen-space radius is a magnitude, never negative. Without this, screen_radius_px was
+-	// always negative, which the MAX(...,1.0) clamp below then always collapsed to mip 0
+-	// regardless of the object's actual screen size - not incorrect, but defeats the point of
+-	// building a multi-mip Hi-Z chain at all.
+-	float screen_radius_px = abs(world_radius * params.proj_y_scale * params.screen_size[1] * 0.5) / clip_w_center;
+-	vec2 radius_uv = vec2(screen_radius_px) / vec2(params.screen_size[0], params.screen_size[1]);
+-
+-	// If any part of the footprint is off-screen, bypass occlusion culling to avoid false positives from clamped Hi-Z edge samples.
+-	if (uv.x - radius_uv.x < 0.0 || uv.x + radius_uv.x > 1.0 || uv.y - radius_uv.y < 0.0 || uv.y + radius_uv.y > 1.0) {
+-		uint slot = atomicAdd(visible_meshlets.count, 1);
+-		if (slot < params.max_visible) {
+-			visible_meshlets.data[slot] = item;
+-		}
+-		return;
+-	}
+-	// Hi-Z mip 0 is half the original screen resolution, so a footprint diameter of
+-	// `screen_radius_px * 2` original-resolution pixels is `screen_radius_px` Hi-Z-mip0 pixels.
+-	float mip_f = floor(log2(max(screen_radius_px, 1.0)));
+-	float mip = clamp(mip_f, 0.0, float(params.hiz_mip_count - 1));
+-
+-	float occluder_depth = textureLod(hiz_texture, uv, mip).x;
+-
+-	// Adaptive occlusion-comparison epsilon, derived from this meshlet's *own* near-to-far device-Z
+-	// extent (NOT a fixed constant). Reversed-Z packs precision very unevenly with distance - the
+-	// same absolute device-Z gap means a tiny world-space distance near the camera but a huge one
+-	// far away - so a single fixed epsilon is fundamentally wrong: 1e-5 was too tight to absorb a
+-	// real bounding-sphere-vs-rasterized-depth precision gap (confirmed via live diagnostics, ~0.0013
+-	// for a meshlet self-testing against its own object's depth) and caused visible front-facing
+-	// self-occlusion; bumping it to a fixed 1e-2 then broke genuine cross-object occlusion in the
+-	// self-test (a real, more-distant occluder's device-Z gap can be *smaller* than 1e-2 once both
+-	// objects are far enough that reversed-Z's precision has compressed). Scaling the margin to this
+-	// meshlet's own depth extent fixes both: the margin naturally grows with bounding-sphere size at
+-	// any given distance (absorbing its own imprecision) while staying far smaller than a genuine
+-	// gap to a separate, meaningfully-more-distant occluder.
+-	float farthest_view_z = view_pos.z - world_radius;
+-	float clip_w_farthest = -farthest_view_z;
+-	float farthest_device_z = clip_w_farthest <= EPSILON ? nearest_device_z : (farthest_view_z * params.proj_z_a + params.proj_z_b) / clip_w_farthest;
+-	float occlusion_margin = max(abs(nearest_device_z - farthest_device_z) * 0.5, OCCLUSION_MARGIN_FLOOR);
+-
+-	// Godot RD's reversed-Z convention (near=1.0, far=0.0): occluder_depth is the *farthest* real
+-	// sample recorded in this footprint (HiZBuilder now min-reduces, not max - see its shader's
+-	// comment). The object is occluded only if its own nearest point is even farther (a smaller
+-	// reversed-Z value) than that - i.e. genuinely behind everything drawn in this region, beyond
+-	// this meshlet's own margin of imprecision. (A prior version of this comparison assumed
+-	// non-reversed depth and used `>= occluder_depth + EPSILON` - confirmed wrong against the real
+-	// engine: it culled near/foreground objects instead of distant ones.)
+-	if (nearest_device_z <= occluder_depth - occlusion_margin) {
++	if (covered(view_pos.xyz, world_radius)) {
+ 		return; // Occluded.
+ 	}
+ 
 diff --git a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
-index ba8c7b3..ca9bf05 100644
+index ba8c7b3..c3a848c 100644
 --- a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
 +++ b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
-@@ -370,6 +370,7 @@ layout(set = 0, binding = 14) uniform sampler material_sampler;
+@@ -100,6 +100,10 @@ void main() {
+ 	// always in range for this meshlet's own triangle list.
+ 	uint local_triangle = gl_VertexIndex / 3;
+ 	uint local_corner = gl_VertexIndex % 3;
++	// Restore front-face winding for mirrored transforms without flipping normals.
++	if (determinant(mat3(transform)) < 0.0 && local_corner != 0u) {
++		local_corner = 3u - local_corner;
++	}
+ 	uint local_vertex_id = fetch_triangle_local_vertex(d.triangle_offset + local_triangle * 3 + local_corner);
+ 	uint global_vertex_id = meshlet_vertex_remap.data[d.vertex_remap_offset + local_vertex_id];
+ 
+@@ -160,42 +164,11 @@ void main() {
+ 	world_normal_interp = world_normal;
+ 	world_pos_interp = world_pos;
+ 	meshlet_index_interp = item.meshlet_index;
+-	// Per-instance material slot, with bit 31 repurposed as the "owns its own depth" flag (set
+-	// CPU-side for plain INSTANCE_MESH meshlet objects, which are skipped from Forward+'s depth
+-	// pre-pass so the late pass writes their depth alone - no self-tie, so no depth bias needed).
+-	// Material slots are small indices, so bit 31 is always free. MultiMesh flora leaves it clear:
+-	// it stays in the depth pre-pass and still needs the bias to win the tie (see below).
+-	uint raw_material_id = instance_material_ids.data[item.instance_index];
+-	bool owns_own_depth = (raw_material_id & 0x80000000u) != 0u;
+-	material_id_interp = raw_material_id & 0x7FFFFFFFu;
++	// Both mesh types own their depth. Keep the reserved high bit out of material indexing.
++	material_id_interp = instance_material_ids.data[item.instance_index] & 0x7FFFFFFFu;
+ 	instance_pos_interp = transform[3].xyz;
+ 	uv_interp = attrib.zw; // VertexAttributes packs uv in .zw (see the buffer's layout comment).
+ 
+-	// Manual depth bias toward "nearer" (reversed-Z: larger device-Z = nearer - see
+-	// meshlet_occlusion_test.glsl's comment). This pipeline frequently draws on top of real depth
+-	// already written for the exact same surface by Forward+'s own depth pre-pass (intentional);
+-	// this vertex-pulling path and Forward+'s own real vertex shader compute device-Z for the
+-	// same logical point via two different paths, which produces a small but consistent (not
+-	// floating-point-noise-level) gap. Without this nudge, GREATER_OR_EQUAL loses that near-tie
+-	// far more often than it wins, leaving only edge/silhouette meshlets visible (confirmed live:
+-	// a single GPU-readback sample measured a ~0.0013 gap for one meshlet, but that undersold the
+-	// real range - 0.002 had no visible effect at all, while 0.005-0.05 reliably fixed full
+-	// coverage; 0.005 is the smallest value tested that worked, kept deliberately small since
+-	// this is a real tradeoff - too large a bias risks this object incorrectly rendering in front
+-	// of *other*, genuinely-nearer-by-a-smaller-margin geometry elsewhere in a real scene). RD's
+-	// own depth_bias_* pipeline state was tried first and found useless here: it scales by
+-	// Vulkan's per-fragment minimum-resolvable-difference (sized for sub-ULP anti-z-fighting
+-	// noise), nowhere near large enough for this systematic gap even at high constant-factor
+-	// values. Scaling by gl_Position.w keeps the nudge a fixed fraction of NDC-Z regardless of
+-	// distance, rather than a fixed absolute amount that would be too large up close and too
+-	// small far away.
+-	// Bias is 0 for instances that own their own depth (skipped from Forward+'s depth pre-pass - the
+-	// late pass writes their depth alone, so the color pass ties exactly against itself and a real
+-	// depth-test against the world correctly occludes them: no holes, no see-through). MultiMesh flora
+-	// stays in the depth pre-pass, so its color pass still has to out-bias Forward+'s slightly-different
+-	// depth for the same surface - keep the ~0.005 band-aid only for those.
+-	float depth_bias_ndc_fraction = owns_own_depth ? 0.0 : 0.005;
+-	gl_Position.z = min(gl_Position.z + depth_bias_ndc_fraction * gl_Position.w, gl_Position.w);
+ }
+ 
+ #[fragment]
+@@ -370,6 +343,7 @@ layout(set = 0, binding = 14) uniform sampler material_sampler;
  
  // All meshlet PBR shading (BRDF, light loop, SVOGI cone-trace, ambient) + meshlet_shade(). Included
  // AFTER the buffer declarations above, which its functions reference by name.
