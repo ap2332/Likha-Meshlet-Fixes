@@ -1,3 +1,15 @@
 config_version=5
 [application]
 config/name="Meshlet checks"
+run/main_scene="res://probe.tscn"
+[display]
+window/size/viewport_width=800
+window/size/viewport_height=600
+window/vsync/vsync_mode=0
+[rendering]
+meshlet/enabled=true
+meshlet/bake_lod_dag=true
+meshlet/multimesh_lod=true
+meshlet/software_raster=false
+meshlet/lod_error_threshold_px=1.0
+lights_and_shadows/directional_shadow/size=2048

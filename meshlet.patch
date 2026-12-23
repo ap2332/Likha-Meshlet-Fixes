@@ -1,5 +1,5 @@
 diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
-index 786afc9..1b8397b 100644
+index 786afc9..d29494d 100644
 --- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 +++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
 @@ -359,14 +359,8 @@ void RenderForwardClustered::_render_list_template(RenderingDevice::DrawListID p
@@ -19,6 +19,15 @@ index 786afc9..1b8397b 100644
  			continue;
  		}
  
+@@ -1879,7 +1873,7 @@ bool RenderForwardClustered::_meshlet_material_is_terrain(const RID &p_material_
+ 	return albedo_array_v.get_type() != Variant::NIL && block_mapping_v.get_type() != Variant::NIL;
+ }
+ 
+-uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_material_rid, bool &r_qualifies) {
++uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_material_rid, bool &r_qualifies, bool p_tint) {
+ 	r_qualifies = true; // No material assigned at all is a normal, qualifying case (default white).
+ 	RendererRD::MeshletStorage *meshlet_storage = RendererRD::MeshletStorage::get_singleton();
+ 	if (!meshlet_storage) {
 @@ -1899,7 +1893,7 @@ uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_mater
  		// rendering instead of getting a wrong-looking default-white material).
  		r_qualifies = albedo_v.get_type() != Variant::NIL;
@@ -46,7 +55,17 @@ index 786afc9..1b8397b 100644
  			if (use_virtual_textures) {
  				String path = RS::get_singleton()->texture_get_path(texture_rid);
  				if (path.get_extension() == "svt") {
-@@ -2009,6 +2003,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+@@ -1996,6 +1990,9 @@ uint32_t RenderForwardClustered::_meshlet_resolve_material_id(const RID &p_mater
+ 	}
+ 	// material_rid stays an invalid/default RID when p_material is null (no material assigned) -
+ 	// upload_material()'s RID-keyed dedup means every such instance shares one default slot.
++	if (p_tint) {
++		data.flags |= 8u;
++	}
+ 	return meshlet_storage->upload_material(material_rid, data);
+ }
+ 
+@@ -2009,6 +2006,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
  		return result;
  	}
  
@@ -54,7 +73,7 @@ index 786afc9..1b8397b 100644
  	uint32_t count = MIN((uint32_t)p_render_data->lights->size(), MESHLET_MAX_LIGHTS);
  	for (uint32_t i = 0; i < count; i++) {
  		RID light_instance = (*p_render_data->lights)[i];
-@@ -2017,7 +2012,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+@@ -2017,7 +2015,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
  		RSE::LightType type = light_storage->light_get_type(base_light);
  
  		MeshletLightGPU light;
@@ -63,7 +82,7 @@ index 786afc9..1b8397b 100644
  		float energy = light_storage->light_get_param(base_light, RSE::LIGHT_PARAM_ENERGY);
  		// Matches LightStorage's own light data setup (light_storage.cpp, both the directional and
  		// omni/spot paths) - non-physical-light-units energy gets multiplied by PI to compensate
-@@ -2031,6 +2026,13 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+@@ -2031,6 +2029,13 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
  		light.color[2] = color.b * energy;
  
  		if (type == RSE::LIGHT_DIRECTIONAL) {
@@ -77,7 +96,16 @@ index 786afc9..1b8397b 100644
  			light.is_directional = 1;
  			Vector3 direction = light_transform.basis.xform(Vector3(0, 0, -1)).normalized();
  			light.direction[0] = direction.x;
-@@ -2234,11 +2236,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
+@@ -2215,7 +2220,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
+ 		}
+ 
+ 		bool material_qualifies = true;
+-		uint32_t material_id = _meshlet_resolve_material_id(surface_material_rid, material_qualifies);
++		uint32_t material_id = _meshlet_resolve_material_id(surface_material_rid, material_qualifies, sdcache->shader && sdcache->shader->meshlet_vertex_tint);
+ 
+ 		// Only scan instances the meshlet path will actually render: replacement enabled AND a
+ 		// qualifying (StandardMaterial3D/ORMMaterial3D-shaped) material that flattens into a
+@@ -2234,11 +2239,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
  		if (is_mesh) {
  			uint32_t instance_index = (uint32_t)meshlet_scan_instance_transforms.size();
  			meshlet_scan_instance_transforms.push_back(inst->transform);
@@ -90,7 +118,7 @@ index 786afc9..1b8397b 100644
  			meshlet_scan_material_ids.push_back(material_id | 0x80000000u);
  			RendererRD::MeshletCuller::InstanceMeshletRange r;
  			r.instance_index = instance_index;
-@@ -2267,7 +2265,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
+@@ -2267,7 +2268,7 @@ void RenderForwardClustered::_meshlet_scan_render_list(RenderDataRD *p_render_da
  				Transform3D world_i = inst->transform * mesh_storage->_multimesh_instance_get_transform(mm, i);
  				uint32_t instance_index = (uint32_t)meshlet_scan_instance_transforms.size();
  				meshlet_scan_instance_transforms.push_back(world_i);
@@ -99,7 +127,7 @@ index 786afc9..1b8397b 100644
  				RendererRD::MeshletCuller::InstanceMeshletRange r;
  				r.instance_index = instance_index;
  				r.meshlet_offset = range.offset;
-@@ -2494,7 +2492,10 @@ void RenderForwardClustered::_render_meshlet_early_depth_pass(RenderDataRD *p_re
+@@ -2494,7 +2495,10 @@ void RenderForwardClustered::_render_meshlet_early_depth_pass(RenderDataRD *p_re
  	RID last_frame_hiz_texture = p_render_buffers->get_texture(RB_SCOPE_MESHLET_HIZ, last_frame_hiz_name);
  	uint32_t last_frame_hiz_mip_count = p_render_buffers->get_texture_format(RB_SCOPE_MESHLET_HIZ, last_frame_hiz_name).mipmaps;
  	Transform3D prev_camera_transform = p_render_data->scene_data->prev_cam_transform;
@@ -111,6 +139,62 @@ index 786afc9..1b8397b 100644
  	RendererRD::MeshletCuller::CullResult occlusion_result = meshlet_culler->occlude(transforms_buffer, frustum_result, last_frame_hiz_texture, last_frame_hiz_mip_count, prev_camera_transform, prev_projection, screen_size, MESHLET_LIVE_CAPACITY);
  
  	RendererRD::MeshletCuller::IndirectDrawResult draws = meshlet_culler->emit_indirect_draws(occlusion_result, MESHLET_LIVE_CAPACITY);
+@@ -2737,7 +2741,16 @@ void RenderForwardClustered::_render_meshlet_late_pass(RenderDataRD *p_render_da
+ 		// p_clear=false: draws additively on top of the real opaque pass's already-resolved depth+
+ 		// color (and, if the early pass ran, its partial depth contribution too) - never true here,
+ 		// matching this pass's existing pre-restructuring behavior.
+-		meshlet_renderer->render(occlusion_result, draws, transforms_buffer, material_ids_buffer, p_color_only_framebuffer, fb_format, Rect2i(Point2i(), screen_size), projection, camera_transform, lights_buffer, (uint32_t)lights.size(), false, false, meshlet_ambient_color, svogi_octree_buffer, svogi_bounds_center, svogi_bounds_half_size, svogi_energy, meshlet_radiance_tex, meshlet_sky_ambient_mix, meshlet_radiance_exposure, meshlet_max_roughness_lod);
++		RID fog_map;
++		Vector2 fog_lookup;
++		if (p_render_buffers->has_custom_data(RB_SCOPE_FOG)) {
++			Ref<RendererRD::Fog::VolumetricFog> fog = p_render_buffers->get_custom_data(RB_SCOPE_FOG);
++			if (fog.is_valid() && fog->fog_map.is_valid() && fog->length > 0 && fog->spread > 0) {
++				fog_map = fog->fog_map;
++				fog_lookup = Vector2(1.0 / fog->length, 1.0 / fog->spread);
++			}
++		}
++		meshlet_renderer->render(occlusion_result, draws, transforms_buffer, material_ids_buffer, p_color_only_framebuffer, fb_format, Rect2i(Point2i(), screen_size), projection, camera_transform, lights_buffer, (uint32_t)lights.size(), false, false, meshlet_ambient_color, svogi_octree_buffer, svogi_bounds_center, svogi_bounds_half_size, svogi_energy, meshlet_radiance_tex, meshlet_sky_ambient_mix, meshlet_radiance_exposure, meshlet_max_roughness_lod, fog_map, fog_lookup);
+ 	}
+ 
+ 	// S0c: page-feedback drain, now STALL-FREE. poll_pending_streams() applies whatever async feedback
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+index 694b89f..8addacb 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.h
+@@ -804,7 +804,7 @@ private:
+ 	// mirrors the existing per-frame transform re-upload's level of (lack of) optimization.
+ 	// r_qualifies: false if p_material_rid is valid but isn't BaseMaterial3D/ORMMaterial3D-shaped
+ 	// (no "albedo" param found) - see B6's qualifying-mesh criteria.
+-	uint32_t _meshlet_resolve_material_id(const RID &p_material_rid, bool &r_qualifies);
++	uint32_t _meshlet_resolve_material_id(const RID &p_material_rid, bool &r_qualifies, bool p_tint);
+ 
+ 	// B3 (full per-fragment PBR milestone): mirrors the GLSL-side MeshletLight struct exactly
+ 	// (std430 layout, 64 bytes). Supersedes B2's single-directional-light approach
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+index 67d4813..26662f8 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.cpp
+@@ -74,6 +74,8 @@ void SceneShaderForwardClustered::ShaderData::set_code(const String &p_code) {
+ 	wireframe = false;
+ 
+ 	unshaded = false;
++	// Recognize BaseMaterial3D's generated vertex-albedo operation once per shader.
++	meshlet_vertex_tint = p_code.contains("albedo_tex *= COLOR;");
+ 	uses_vertex = false;
+ 	uses_position = false;
+ 	uses_sss = false;
+diff --git a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+index 888de38..3abe304 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
++++ b/servers/rendering/renderer_rd/forward_clustered/scene_shader_forward_clustered.h
+@@ -257,6 +257,7 @@ public:
+ 		bool wireframe = false;
+ 
+ 		bool unshaded = false;
++		bool meshlet_vertex_tint = false;
+ 		bool uses_vertex = false;
+ 		bool uses_position = false;
+ 		bool uses_sss = false;
 diff --git a/servers/rendering/renderer_rd/meshlet_culler.cpp b/servers/rendering/renderer_rd/meshlet_culler.cpp
 index 55f5fb0..966c325 100644
 --- a/servers/rendering/renderer_rd/meshlet_culler.cpp
@@ -129,7 +213,7 @@ index 55f5fb0..966c325 100644
  	// Indirect: dispatch ceil(frustum survivors / 64), not the fixed capacity.
  	_build_dispatch_args(p_frustum_result.visible_buffer, p_frustum_result.max_visible, 64);
 diff --git a/servers/rendering/renderer_rd/meshlet_renderer.cpp b/servers/rendering/renderer_rd/meshlet_renderer.cpp
-index d0ae96f..bbc0691 100644
+index d0ae96f..3770ce2 100644
 --- a/servers/rendering/renderer_rd/meshlet_renderer.cpp
 +++ b/servers/rendering/renderer_rd/meshlet_renderer.cpp
 @@ -30,6 +30,7 @@
@@ -150,7 +234,7 @@ index d0ae96f..bbc0691 100644
 +	csm.mag_filter = RD::SAMPLER_FILTER_LINEAR;
 +	csm.min_filter = RD::SAMPLER_FILTER_LINEAR;
 +	csm_sampler = RD::get_singleton()->sampler_create(csm);
-+	csm_view_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(float) * 16);
++	csm_view_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(float) * 20);
  
  	// Material-texture sampler (binding 14): linear with mipmaps, repeat for tiling, anisotropic.
  	RD::SamplerState material_ss;
@@ -163,7 +247,16 @@ index d0ae96f..bbc0691 100644
  	RD::get_singleton()->free_rid(radiance_sampler);
  	RD::get_singleton()->free_rid(material_sampler);
  	RD::get_singleton()->free_rid(pool_sampler);
-@@ -276,6 +286,19 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
+@@ -254,7 +264,7 @@ void MeshletRenderer::_ensure_pipeline(RD::FramebufferFormatID p_framebuffer_for
+ 	cached_format = p_framebuffer_format;
+ }
+ 
+-void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const MeshletCuller::IndirectDrawResult &p_draws, RID p_transforms_buffer, RID p_material_ids_buffer, RID p_framebuffer, RD::FramebufferFormatID p_framebuffer_format, const Rect2i &p_viewport, const Projection &p_projection, const Transform3D &p_camera_transform, RID p_lights_buffer, uint32_t p_light_count, bool p_clear, bool p_depth_only, const Color &p_ambient_color, RID p_svogi_octree_buffer, const Vector3 &p_svogi_bounds_center, float p_svogi_bounds_half_size, float p_svogi_energy, RID p_radiance_texture, float p_sky_ambient_mix, float p_radiance_exposure, float p_max_roughness_lod) {
++void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const MeshletCuller::IndirectDrawResult &p_draws, RID p_transforms_buffer, RID p_material_ids_buffer, RID p_framebuffer, RD::FramebufferFormatID p_framebuffer_format, const Rect2i &p_viewport, const Projection &p_projection, const Transform3D &p_camera_transform, RID p_lights_buffer, uint32_t p_light_count, bool p_clear, bool p_depth_only, const Color &p_ambient_color, RID p_svogi_octree_buffer, const Vector3 &p_svogi_bounds_center, float p_svogi_bounds_half_size, float p_svogi_energy, RID p_radiance_texture, float p_sky_ambient_mix, float p_radiance_exposure, float p_max_roughness_lod, RID p_fog_map, Vector2 p_fog_lookup) {
+ 	ERR_FAIL_NULL(MeshletStorage::get_singleton());
+ 
+ 	// VT sampling applies only to the color path (depth-only samples no material textures). The
+@@ -276,6 +286,23 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
  		vts->clear_feedback();
  	}
  
@@ -172,18 +265,30 @@ index d0ae96f..bbc0691 100644
 +		Transform3D rotation_only = p_camera_transform;
 +		rotation_only.origin = Vector3();
 +		Projection view(rotation_only.affine_inverse());
-+		float data[16];
++		float data[20];
 +		for (int c = 0; c < 4; c++) {
 +			for (int r = 0; r < 4; r++) {
 +				data[c * 4 + r] = view.columns[c][r];
 +			}
 +		}
++		data[16] = 1.0f / p_viewport.size.x;
++		data[17] = 1.0f / p_viewport.size.y;
++		data[18] = p_fog_lookup.x;
++		data[19] = p_fog_lookup.y;
 +		RD::get_singleton()->buffer_update(csm_view_buffer, 0, sizeof(data), data);
 +	}
  	RD::DrawListID draw_list;
  	if (p_clear) {
  		// 0.0 = far under Godot RD's reversed-Z convention (near=1.0, far=0.0) - matches the
-@@ -445,6 +468,17 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
+@@ -298,6 +325,7 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
+ 		MeshletStorage *storage = MeshletStorage::get_singleton();
+ 
+ 		LocalVector<RD::Uniform> uniforms;
++		uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_STORAGE_BUFFER, 23, storage->get_vertex_color_buffer_rid()));
+ 		{
+ 			RD::Uniform u;
+ 			u.uniform_type = RD::UNIFORM_TYPE_STORAGE_BUFFER;
+@@ -445,6 +473,19 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
  			usmat.append_id(material_sampler);
  			uniforms.push_back(usmat);
  		}
@@ -197,12 +302,14 @@ index d0ae96f..bbc0691 100644
 +			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 20, atlas));
 +			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 21, csm_sampler));
 +			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 22, csm_view_buffer));
++			RID fog = p_fog_map.is_valid() ? p_fog_map : TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
++			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 24, fog));
 +		}
  		RID render_shader_rid_to_use = p_depth_only ? depth_only_shader_rid : (use_virtual_textures ? vt_shader_rid : render_shader_rid);
  		// Cached across frames (keyed by the shader + bound resource RIDs) rather than created+freed every
  		// frame: the meshlet storage/visibility/transform buffers are persistent (grow-and-reuse), so
 diff --git a/servers/rendering/renderer_rd/meshlet_renderer.h b/servers/rendering/renderer_rd/meshlet_renderer.h
-index 31fc32b..31cf0d3 100644
+index 31fc32b..d2c0515 100644
 --- a/servers/rendering/renderer_rd/meshlet_renderer.h
 +++ b/servers/rendering/renderer_rd/meshlet_renderer.h
 @@ -73,6 +73,8 @@ private:
@@ -214,6 +321,15 @@ index 31fc32b..31cf0d3 100644
  	RID material_sampler; // Linear-with-mipmaps, repeat + anisotropy - for the material-texture array
  			// (binding 14). Tiling textures need repeat (unlike the clamp radiance sampler).
  	RID pool_sampler; // Linear, CLAMP, no mips - for the VT page pool (binding 14 in the VT variant).
+@@ -128,7 +130,7 @@ public:
+ 	// source (the flat ambient_light_color is near-black there). p_radiance_texture must be a valid
+ 	// texture2DArray when p_depth_only is false; pass an invalid RID (a black fallback is bound) when
+ 	// there's no sky, and leave p_sky_ambient_mix at 0. All ignored when p_depth_only is true.
+-	void render(const MeshletCuller::CullResult &p_visible, const MeshletCuller::IndirectDrawResult &p_draws, RID p_transforms_buffer, RID p_material_ids_buffer, RID p_framebuffer, RD::FramebufferFormatID p_framebuffer_format, const Rect2i &p_viewport, const Projection &p_projection, const Transform3D &p_camera_transform, RID p_lights_buffer, uint32_t p_light_count, bool p_clear = true, bool p_depth_only = false, const Color &p_ambient_color = Color(0, 0, 0, 0), RID p_svogi_octree_buffer = RID(), const Vector3 &p_svogi_bounds_center = Vector3(), float p_svogi_bounds_half_size = 0.0f, float p_svogi_energy = 1.0f, RID p_radiance_texture = RID(), float p_sky_ambient_mix = 0.0f, float p_radiance_exposure = 1.0f, float p_max_roughness_lod = 0.0f);
++	void render(const MeshletCuller::CullResult &p_visible, const MeshletCuller::IndirectDrawResult &p_draws, RID p_transforms_buffer, RID p_material_ids_buffer, RID p_framebuffer, RD::FramebufferFormatID p_framebuffer_format, const Rect2i &p_viewport, const Projection &p_projection, const Transform3D &p_camera_transform, RID p_lights_buffer, uint32_t p_light_count, bool p_clear = true, bool p_depth_only = false, const Color &p_ambient_color = Color(0, 0, 0, 0), RID p_svogi_octree_buffer = RID(), const Vector3 &p_svogi_bounds_center = Vector3(), float p_svogi_bounds_half_size = 0.0f, float p_svogi_energy = 1.0f, RID p_radiance_texture = RID(), float p_sky_ambient_mix = 0.0f, float p_radiance_exposure = 1.0f, float p_max_roughness_lod = 0.0f, RID p_fog_map = RID(), Vector2 p_fog_lookup = Vector2());
+ 
+ 	MeshletRenderer();
+ 	~MeshletRenderer();
 diff --git a/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl b/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl
 index 7222029..286e8e9 100644
 --- a/servers/rendering/renderer_rd/shaders/meshlet_occlusion_test.glsl
@@ -362,10 +478,21 @@ index 7222029..286e8e9 100644
  	}
  
 diff --git a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
-index ba8c7b3..c3a848c 100644
+index ba8c7b3..d620219 100644
 --- a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
 +++ b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
-@@ -100,6 +100,10 @@ void main() {
+@@ -10,6 +10,10 @@ layout(location = 2) out flat uint material_id_interp;
+ layout(location = 3) out vec3 world_pos_interp;
+ layout(location = 4) out flat vec3 instance_pos_interp;
+ layout(location = 5) out vec2 uv_interp;
++layout(location = 6) out vec4 meshlet_tint;
++layout(set = 0, binding = 23, std430) restrict readonly buffer MeshletColors {
++	uint rgba[];
++} meshlet_colors;
+ 
+ layout(push_constant, std430) uniform Params {
+ 	mat4 view_projection;
+@@ -100,6 +104,10 @@ void main() {
  	// always in range for this meshlet's own triangle list.
  	uint local_triangle = gl_VertexIndex / 3;
  	uint local_corner = gl_VertexIndex % 3;
@@ -376,7 +503,7 @@ index ba8c7b3..c3a848c 100644
  	uint local_vertex_id = fetch_triangle_local_vertex(d.triangle_offset + local_triangle * 3 + local_corner);
  	uint global_vertex_id = meshlet_vertex_remap.data[d.vertex_remap_offset + local_vertex_id];
  
-@@ -160,42 +164,11 @@ void main() {
+@@ -160,42 +168,12 @@ void main() {
  	world_normal_interp = world_normal;
  	world_pos_interp = world_pos;
  	meshlet_index_interp = item.meshlet_index;
@@ -391,6 +518,7 @@ index ba8c7b3..c3a848c 100644
 +	// Both mesh types own their depth. Keep the reserved high bit out of material indexing.
 +	material_id_interp = instance_material_ids.data[item.instance_index] & 0x7FFFFFFFu;
  	instance_pos_interp = transform[3].xyz;
++	meshlet_tint = unpackUnorm4x8(meshlet_colors.rgba[global_vertex_id]);
  	uv_interp = attrib.zw; // VertexAttributes packs uv in .zw (see the buffer's layout comment).
  
 -	// Manual depth bias toward "nearer" (reversed-Z: larger device-Z = nearer - see
@@ -421,7 +549,15 @@ index ba8c7b3..c3a848c 100644
  }
  
  #[fragment]
-@@ -370,6 +343,7 @@ layout(set = 0, binding = 14) uniform sampler material_sampler;
+@@ -210,6 +188,7 @@ layout(location = 2) in flat uint material_id_interp;
+ layout(location = 3) in vec3 world_pos_interp;
+ layout(location = 4) in flat vec3 instance_pos_interp;
+ layout(location = 5) in vec2 uv_interp;
++layout(location = 6) in vec4 meshlet_tint;
+ 
+ layout(push_constant, std430) uniform Params {
+ 	mat4 view_projection;
+@@ -370,6 +349,7 @@ layout(set = 0, binding = 14) uniform sampler material_sampler;
  
  // All meshlet PBR shading (BRDF, light loop, SVOGI cone-trace, ambient) + meshlet_shade(). Included
  // AFTER the buffer declarations above, which its functions reference by name.
@@ -429,11 +565,24 @@ index ba8c7b3..c3a848c 100644
  #include "meshlet_shade_inc.glsl"
  
  #endif
+@@ -407,6 +387,12 @@ void main() {
+ 	if (do_discard) {
+ 		discard;
+ 	}
++	if (sun_view.fog.z > 0.0) {
++		float distance_z = -(mat3(sun_view.rotation) * (world_pos_interp - params.camera_position)).z;
++		vec3 uvw = vec3(gl_FragCoord.xy * sun_view.fog.xy, pow(clamp(distance_z * sun_view.fog.z, 0.0, 1.0), sun_view.fog.w));
++		vec4 integrated = textureLod(sampler3D(meshlet_fog, radiance_sampler), uvw, 0.0);
++		shaded.rgb = shaded.rgb * integrated.a + integrated.rgb;
++	}
+ 	frag_color = shaded;
+ #endif
+ 	// MESHLET_DEPTH_ONLY: no color output at all - this variant targets a depth-only
 diff --git a/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl b/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
-index 7de7d85..b7efc4e 100644
+index 7de7d85..ddcba7f 100644
 --- a/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
 +++ b/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
-@@ -123,14 +123,97 @@ void light_compute(vec3 N, vec3 L, vec3 V, vec3 light_color, bool is_directional
+@@ -123,14 +123,99 @@ void light_compute(vec3 N, vec3 L, vec3 V, vec3 light_color, bool is_directional
  	}
  }
  
@@ -467,7 +616,9 @@ index 7de7d85..b7efc4e 100644
 +layout(set = 0, binding = 21) uniform samplerShadow sun_sampler;
 +layout(set = 0, binding = 22, std140) uniform MeshletView {
 +	mat4 rotation;
++	vec4 fog;
 +} sun_view;
++layout(set = 0, binding = 24) uniform texture3D meshlet_fog;
 +
 +float sample_sun(uint slot, int cascade, vec3 v, vec3 n) {
 +	vec3 l = suns.data[slot].direction_energy.xyz;
@@ -533,7 +684,20 @@ index 7de7d85..b7efc4e 100644
  }
  
  void light_process_omni(uint idx, vec3 vertex, vec3 N, vec3 V, MeshletMaterial mat, vec3 albedo, inout vec3 diffuse_light, inout vec3 specular_light) {
-@@ -239,7 +322,7 @@ vec4 meshlet_shade(uint material_id, vec3 world_normal_in, vec3 world_pos, vec2
+@@ -202,6 +287,12 @@ vec4 meshlet_shade(uint material_id, vec3 world_normal_in, vec3 world_pos, vec2
+ 	// Albedo texture modulates the base color factor; its alpha feeds alpha-scissor below.
+ 	vec3 albedo = mat.albedo.rgb;
+ 	float alpha = mat.albedo.a;
++#ifdef MESHLET_CSM
++	if ((mat.flags & 8u) != 0u) {
++		albedo *= meshlet_tint.rgb;
++		alpha *= meshlet_tint.a;
++	}
++#endif
+ 	if (mat.albedo_texture_index != MESHLET_TEXTURE_NONE) {
+ 		vec4 albedo_tex = SAMPLE_MATERIAL_TEX(mat.albedo_texture_index, muv);
+ 		albedo *= albedo_tex.rgb;
+@@ -239,7 +330,7 @@ vec4 meshlet_shade(uint material_id, vec3 world_normal_in, vec3 world_pos, vec2
  	vec3 specular_light = vec3(0.0);
  	for (uint i = 0; i < light_count; i++) {
  		if (lights.data[i].is_directional != 0u) {
