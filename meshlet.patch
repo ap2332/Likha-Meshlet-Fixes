@@ -1,0 +1,237 @@
+diff --git a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+index 786afc9..81f9317 100644
+--- a/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
++++ b/servers/rendering/renderer_rd/forward_clustered/render_forward_clustered.cpp
+@@ -2009,6 +2009,7 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+ 		return result;
+ 	}
+ 
++	uint32_t directional_slot = 0;
+ 	uint32_t count = MIN((uint32_t)p_render_data->lights->size(), MESHLET_MAX_LIGHTS);
+ 	for (uint32_t i = 0; i < count; i++) {
+ 		RID light_instance = (*p_render_data->lights)[i];
+@@ -2031,6 +2032,13 @@ Vector<RenderForwardClustered::MeshletLightGPU> RenderForwardClustered::_meshlet
+ 		light.color[2] = color.b * energy;
+ 
+ 		if (type == RSE::LIGHT_DIRECTIONAL) {
++			// Mirror LightStorage::update_light_buffers ordering. Zero means no CSM.
++			if (light_storage->light_directional_get_sky_mode(base_light) == RSE::LIGHT_DIRECTIONAL_SKY_MODE_SKY_ONLY) {
++				continue;
++			}
++			if (directional_slot < p_render_data->directional_light_count) {
++				light.pad0 = ++directional_slot;
++			}
+ 			light.is_directional = 1;
+ 			Vector3 direction = light_transform.basis.xform(Vector3(0, 0, -1)).normalized();
+ 			light.direction[0] = direction.x;
+diff --git a/servers/rendering/renderer_rd/meshlet_renderer.cpp b/servers/rendering/renderer_rd/meshlet_renderer.cpp
+index d0ae96f..bbc0691 100644
+--- a/servers/rendering/renderer_rd/meshlet_renderer.cpp
++++ b/servers/rendering/renderer_rd/meshlet_renderer.cpp
+@@ -30,6 +30,7 @@
+ 
+ #include "meshlet_renderer.h"
+ 
++#include "servers/rendering/renderer_rd/storage_rd/light_storage.h"
+ #include "servers/rendering/renderer_rd/storage_rd/meshlet_storage.h"
+ #include "servers/rendering/renderer_rd/storage_rd/texture_storage.h"
+ #include "servers/rendering/renderer_rd/storage_rd/virtual_texture_storage.h"
+@@ -83,6 +84,13 @@ MeshletRenderer::MeshletRenderer() {
+ 	radiance_ss.repeat_v = RD::SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE;
+ 	radiance_ss.repeat_w = RD::SAMPLER_REPEAT_MODE_CLAMP_TO_EDGE;
+ 	radiance_sampler = RD::get_singleton()->sampler_create(radiance_ss);
++	RD::SamplerState csm;
++	csm.enable_compare = true;
++	csm.compare_op = RD::COMPARE_OP_GREATER;
++	csm.mag_filter = RD::SAMPLER_FILTER_LINEAR;
++	csm.min_filter = RD::SAMPLER_FILTER_LINEAR;
++	csm_sampler = RD::get_singleton()->sampler_create(csm);
++	csm_view_buffer = RD::get_singleton()->uniform_buffer_create(sizeof(float) * 16);
+ 
+ 	// Material-texture sampler (binding 14): linear with mipmaps, repeat for tiling, anisotropic.
+ 	RD::SamplerState material_ss;
+@@ -132,6 +140,8 @@ MeshletRenderer::~MeshletRenderer() {
+ 	}
+ 	RD::get_singleton()->free_rid(synthetic_index_buffer);
+ 	RD::get_singleton()->free_rid(empty_vertex_array);
++	RD::get_singleton()->free_rid(csm_view_buffer);
++	RD::get_singleton()->free_rid(csm_sampler);
+ 	RD::get_singleton()->free_rid(radiance_sampler);
+ 	RD::get_singleton()->free_rid(material_sampler);
+ 	RD::get_singleton()->free_rid(pool_sampler);
+@@ -276,6 +286,19 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
+ 		vts->clear_feedback();
+ 	}
+ 
++	if (!p_depth_only) {
++		// Shader subtracts the camera origin first to retain world-space precision.
++		Transform3D rotation_only = p_camera_transform;
++		rotation_only.origin = Vector3();
++		Projection view(rotation_only.affine_inverse());
++		float data[16];
++		for (int c = 0; c < 4; c++) {
++			for (int r = 0; r < 4; r++) {
++				data[c * 4 + r] = view.columns[c][r];
++			}
++		}
++		RD::get_singleton()->buffer_update(csm_view_buffer, 0, sizeof(data), data);
++	}
+ 	RD::DrawListID draw_list;
+ 	if (p_clear) {
+ 		// 0.0 = far under Godot RD's reversed-Z convention (near=1.0, far=0.0) - matches the
+@@ -445,6 +468,17 @@ void MeshletRenderer::render(const MeshletCuller::CullResult &p_visible, const M
+ 			usmat.append_id(material_sampler);
+ 			uniforms.push_back(usmat);
+ 		}
++		if (!p_depth_only) {
++			LightStorage *ls = LightStorage::get_singleton();
++			RID atlas = ls->directional_shadow_get_texture();
++			if (!atlas.is_valid()) {
++				atlas = TextureStorage::get_singleton()->texture_rd_get_default(TextureStorage::DEFAULT_RD_TEXTURE_DEPTH);
++			}
++			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 19, ls->get_directional_light_buffer()));
++			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_TEXTURE, 20, atlas));
++			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_SAMPLER, 21, csm_sampler));
++			uniforms.push_back(RD::Uniform(RD::UNIFORM_TYPE_UNIFORM_BUFFER, 22, csm_view_buffer));
++		}
+ 		RID render_shader_rid_to_use = p_depth_only ? depth_only_shader_rid : (use_virtual_textures ? vt_shader_rid : render_shader_rid);
+ 		// Cached across frames (keyed by the shader + bound resource RIDs) rather than created+freed every
+ 		// frame: the meshlet storage/visibility/transform buffers are persistent (grow-and-reuse), so
+diff --git a/servers/rendering/renderer_rd/meshlet_renderer.h b/servers/rendering/renderer_rd/meshlet_renderer.h
+index 31fc32b..31cf0d3 100644
+--- a/servers/rendering/renderer_rd/meshlet_renderer.h
++++ b/servers/rendering/renderer_rd/meshlet_renderer.h
+@@ -73,6 +73,8 @@ private:
+ 
+ 	RID radiance_sampler; // Linear-with-mipmaps, clamp - for sampling the sky radiance octmap ambient
+ 			// (binding 12 of the non-depth-only shader). Created once; freed in the destructor.
++	RID csm_view_buffer;
++	RID csm_sampler;
+ 	RID material_sampler; // Linear-with-mipmaps, repeat + anisotropy - for the material-texture array
+ 			// (binding 14). Tiling textures need repeat (unlike the clamp radiance sampler).
+ 	RID pool_sampler; // Linear, CLAMP, no mips - for the VT page pool (binding 14 in the VT variant).
+diff --git a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
+index ba8c7b3..ca9bf05 100644
+--- a/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
++++ b/servers/rendering/renderer_rd/shaders/meshlet_render.glsl
+@@ -370,6 +370,7 @@ layout(set = 0, binding = 14) uniform sampler material_sampler;
+ 
+ // All meshlet PBR shading (BRDF, light loop, SVOGI cone-trace, ambient) + meshlet_shade(). Included
+ // AFTER the buffer declarations above, which its functions reference by name.
++#define MESHLET_CSM
+ #include "meshlet_shade_inc.glsl"
+ 
+ #endif
+diff --git a/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl b/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
+index 7de7d85..b7efc4e 100644
+--- a/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
++++ b/servers/rendering/renderer_rd/shaders/meshlet_shade_inc.glsl
+@@ -123,14 +123,97 @@ void light_compute(vec3 N, vec3 L, vec3 V, vec3 light_color, bool is_directional
+ 	}
+ }
+ 
+-void light_process_directional(uint idx, vec3 N, vec3 V, MeshletMaterial mat, vec3 albedo, inout vec3 diffuse_light, inout vec3 specular_light) {
++#ifdef MESHLET_CSM
++// Same std140 layout as LightStorage::DirectionalLightData. The GPU light
++// list is packed independently of the mixed directional/spot/omni list.
++struct MeshletSun {
++	vec4 direction_energy;
++	vec4 color_size;
++	vec4 specular_mask_softness;
++	uint blend;
++	float opacity;
++	float fade_from;
++	float fade_to;
++	vec4 bake_fog;
++	vec4 bias;
++	vec4 normal_bias;
++	vec4 transmission;
++	vec4 z_range;
++	vec4 range_begin;
++	vec4 splits;
++	mat4 projection[4];
++	vec4 uv_scale[2];
++};
++
++layout(set = 0, binding = 19, std140) uniform MeshletSuns {
++	MeshletSun data[8];
++} suns;
++layout(set = 0, binding = 20) uniform texture2D sun_depth;
++layout(set = 0, binding = 21) uniform samplerShadow sun_sampler;
++layout(set = 0, binding = 22, std140) uniform MeshletView {
++	mat4 rotation;
++} sun_view;
++
++float sample_sun(uint slot, int cascade, vec3 v, vec3 n) {
++	vec3 l = suns.data[slot].direction_energy.xyz;
++	vec3 offset = n * (1.0 - max(0.0, dot(l, -n))) * suns.data[slot].normal_bias[cascade];
++	v += l * suns.data[slot].bias[cascade] + offset - l * dot(l, offset);
++	vec4 q = suns.data[slot].projection[cascade] * vec4(v, 1.0);
++	vec3 coord = q.xyz / q.w;
++	if (any(lessThan(coord, vec3(0.0))) || any(greaterThan(coord, vec3(1.0)))) {
++		return 1.0;
++	}
++	vec2 texel = 1.0 / vec2(textureSize(sampler2DShadow(sun_depth, sun_sampler), 0));
++	float sum = 0.0;
++	for (int i = 0; i < 4; ++i) {
++		vec2 tap = vec2(i & 1, i >> 1) - 0.5;
++		sum += textureLod(sampler2DShadow(sun_depth, sun_sampler), coord + vec3(tap * texel, 0.0), 0.0);
++	}
++	return sum * 0.25;
++}
++
++float meshlet_shadow(uint id, vec3 world_pos, vec3 normal) {
++	if (id == 0u || id > 8u) {
++		return 1.0;
++	}
++	uint slot = id - 1u;
++	float strength = suns.data[slot].opacity;
++	if (strength <= 0.001) {
++		return 1.0;
++	}
++	vec3 v = mat3(sun_view.rotation) * (world_pos - params.camera_position);
++	vec3 n = normalize(mat3(sun_view.rotation) * normal);
++	float d = -v.z;
++	vec4 splits = suns.data[slot].splits;
++	if (d >= splits.w) {
++		return 1.0;
++	}
++	int c = d < splits.x ? 0 : d < splits.y ? 1 : d < splits.z ? 2 : 3;
++	float shadow = sample_sun(slot, c, v, n);
++	if (suns.data[slot].blend != 0u && c < 3 && splits[c] < splits.w) {
++		float start = c == 0 ? 0.0 : splits[c - 1];
++		float weight = smoothstep(mix(start, splits[c], 0.9), splits[c], d);
++		if (weight > 0.0) {
++			shadow = mix(shadow, sample_sun(slot, c + 1, v, n), weight);
++		}
++	}
++	float fade = smoothstep(-suns.data[slot].fade_from, -suns.data[slot].fade_to, d);
++	return mix(1.0, shadow, strength * (1.0 - fade));
++}
++#endif
++
++void light_process_directional(uint idx, vec3 world_pos, vec3 geo_normal, vec3 N, vec3 V, MeshletMaterial mat, vec3 albedo, inout vec3 diffuse_light, inout vec3 specular_light) {
+ 	// L is the direction TO the light. lights.data[].direction is filled CPU-side with the light's
+ 	// TRAVEL direction (basis * (0,0,-1), pointing away from the source - see
+ 	// RenderForwardClustered::_meshlet_collect_lights), so it must be NEGATED to get the to-light
+ 	// vector. (The old code used it un-negated, inverting N.L: faces toward the light rendered dark
+ 	// and faces away rendered lit - the meshlet "inverted lighting / dark primitives" bug.)
+ 	vec3 L = -normalize(lights.data[idx].direction);
+-	light_compute(N, L, V, lights.data[idx].color, true, 1.0, mat, albedo, diffuse_light, specular_light);
++	float visibility = 1.0;
++#ifdef MESHLET_CSM
++	visibility = meshlet_shadow(lights.data[idx].pad0, world_pos, geo_normal);
++#endif
++	light_compute(N, L, V, lights.data[idx].color, true, visibility, mat, albedo, diffuse_light, specular_light);
+ }
+ 
+ void light_process_omni(uint idx, vec3 vertex, vec3 N, vec3 V, MeshletMaterial mat, vec3 albedo, inout vec3 diffuse_light, inout vec3 specular_light) {
+@@ -239,7 +322,7 @@ vec4 meshlet_shade(uint material_id, vec3 world_normal_in, vec3 world_pos, vec2
+ 	vec3 specular_light = vec3(0.0);
+ 	for (uint i = 0; i < light_count; i++) {
+ 		if (lights.data[i].is_directional != 0u) {
+-			light_process_directional(i, N, V, mat, albedo, diffuse_light, specular_light);
++			light_process_directional(i, world_pos, world_normal_in, N, V, mat, albedo, diffuse_light, specular_light);
+ 		} else if (lights.data[i].cone_angle < 1.0) {
+ 			light_process_spot(i, world_pos, N, V, mat, albedo, diffuse_light, specular_light);
+ 		} else {

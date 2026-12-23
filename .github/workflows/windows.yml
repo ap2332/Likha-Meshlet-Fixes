@@ -1,0 +1,46 @@
+name: Build patched Likha
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['*.patch', 'apply.ps1', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+jobs:
+  editor:
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: shirofuji/godot_RT_WIP
+          ref: a5689e7c20f04d4c2eb1e2552d3ac3b7df8b6955
+          path: engine
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install scons==4.9.1
+      - run: ./apply.ps1 engine
+      - uses: actions/cache@v4
+        with:
+          path: cache
+          key: msvc-a5689e7-${{ github.sha }}
+          restore-keys: msvc-a5689e7-
+      - name: Compile
+        working-directory: engine
+        run: |
+          $env:SCONS_CACHE="$env:GITHUB_WORKSPACE/cache"
+          python -m SCons platform=windows target=editor arch=x86_64 debug_symbols=no optimize=speed_trace vulkan=yes d3d12=no -j4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: likha-meshlet-windows
+          path: |
+            engine/bin/godot.windows.editor.x86_64.exe
+            engine/LICENSE.txt
+            engine/COPYRIGHT.txt
+            engine/AUTHORS.md
+          if-no-files-found: error
