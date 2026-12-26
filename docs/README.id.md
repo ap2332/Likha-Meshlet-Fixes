@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Bayangan bertingkat, kabut dan warna verteks untuk Meshlet. Memperbaiki kedalaman MultiMesh, geometri terbalik dan oklusi Hi-Z. Ekstrak editor Windows dan buka salinan proyek atau kompilasi dengan PowerShell. Pengujian memerlukan Vulkan dan rasterisasi perangkat keras. Memuat konten buatan AI. Pertahankan pemberitahuan pihak ketiga.
+Patch ini menambahkan bayangan bertingkat, kabut, dan warna verteks pada Meshlet. Patch memperbaiki kedalaman MultiMesh, geometri cermin, dan oklusi Hi-Z.
+
+Ekstrak editor Windows. Buka salinan proyek di editor. Sebagai alternatif, kompilasi dengan perintah PowerShell berikut. Pengujian memerlukan Vulkan dan rasterisasi perangkat keras.
+
+Memuat konten buatan AI. Pertahankan pemberitahuan pihak ketiga.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

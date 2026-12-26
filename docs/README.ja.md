@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Meshlet のカスケードシャドウ、霧、頂点色に対応し、MultiMesh の深度、反転形状、Hi-Z 遮蔽を修正します。Windows 版を展開し、エディターでプロジェクトのコピーを開くか、以下の PowerShell コマンドでビルドします。テストには Vulkan とハードウェアラスタライズが必要です。AI 生成コンテンツを含みます。第三者の表示を保持してください。
+このパッチは Meshlet のカスケードシャドウ、霧、頂点色に対応します。MultiMesh の深度、鏡像ジオメトリ、Hi-Z 遮蔽を修正します。
+
+Windows 版を展開してください。エディターでプロジェクトのコピーを開いてください。あるいは、以下の PowerShell コマンドでビルドしてください。テストには Vulkan とハードウェアラスタライズが必要です。
+
+AI 生成コンテンツを含みます。第三者の表示を保持してください。
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

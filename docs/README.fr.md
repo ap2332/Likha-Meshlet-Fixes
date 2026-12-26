@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Ombres en cascade, brouillard et couleurs de sommets pour Meshlet. Corrige la profondeur MultiMesh, les objets inversés et l’occlusion Hi-Z. Extrayez l’éditeur Windows puis ouvrez une copie du projet ou compilez avec PowerShell. Les tests exigent Vulkan et la rastérisation matérielle. Contenu généré en partie par IA. Conservez les mentions de tiers.
+Ce correctif ajoute les ombres en cascade, le brouillard et les couleurs de sommets à Meshlet. Il corrige la profondeur MultiMesh, la géométrie inversée par symétrie et l’occlusion Hi-Z.
+
+Extrayez l’éditeur Windows. Ouvrez une copie du projet. Vous pouvez également compiler avec les commandes PowerShell ci-dessous. Les tests exigent Vulkan et la rastérisation matérielle.
+
+Contenu généré en partie par IA. Conservez les mentions de tiers.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

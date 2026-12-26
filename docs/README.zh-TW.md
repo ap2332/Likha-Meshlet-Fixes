@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-為 Likha 的硬體 Meshlet 路徑加入方向光級聯陰影、體積霧與標準材質頂點色，修正 MultiMesh 穿牆、鏡像繞序和 Hi-Z 遮擋。請下載 Windows 壓縮檔，解壓後以內附編輯器開啟專案副本。手動編譯請在 PowerShell 依序執行下列命令。最後一步需 Vulkan 顯示卡。僅測試硬體光柵化，請停用軟體光柵化。含 AI 生成內容，散布引擎時須保留上游及第三方聲明。
+此補丁為 Likha 的硬體 Meshlet 路徑加入方向光級聯陰影、體積霧及標準材質頂點色，並修正 MultiMesh 穿牆、鏡像繞序及 Hi-Z 遮擋問題。
+
+下載 Windows 壓縮檔。解壓縮後，使用內附的編輯器開啟專案副本。若要手動編譯，請在 PowerShell 依序執行下列命令。最後一步需要支援 Vulkan 的顯示卡。此版本僅測試硬體光柵化；請停用軟體光柵化。
+
+含 AI 生成內容。散布引擎時須保留上游與第三方聲明。
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

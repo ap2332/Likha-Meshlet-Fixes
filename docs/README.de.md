@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Kaskadenschatten, Nebel und Vertexfarben für Meshlets. Korrigiert MultiMesh-Tiefe, gespiegelte Geometrie und Hi-Z-Verdeckung. Öffne eine Projektkopie im entpackten Windows-Editor oder kompiliere mit PowerShell. Tests erfordern Vulkan und Hardware-Rasterisierung. Enthält KI-generierte Inhalte. Hinweise Dritter beibehalten.
+Das Patch ergänzt Meshlets um Kaskadenschatten, Nebel und Vertexfarben. Es korrigiert die MultiMesh-Tiefe, gespiegelte Geometrie und Hi-Z-Verdeckung.
+
+Entpacke den Windows-Editor. Öffne darin eine Kopie deines Projekts. Alternativ kompiliere mit den PowerShell-Befehlen unten. Vulkan und Hardware-Rasterisierung sind Voraussetzung für die Tests.
+
+Enthält KI-generierte Inhalte. Bewahre Hinweise Dritter auf.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

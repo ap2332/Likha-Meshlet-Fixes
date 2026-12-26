@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Sombras en cascada, niebla y color de vértices para Meshlet. Corrige la profundidad de MultiMesh, los reflejos geométricos y la oclusión Hi-Z. Descomprime el editor de Windows y abre una copia del proyecto o compila con estos comandos de PowerShell. Las pruebas requieren Vulkan y rasterización por hardware. Incluye contenido generado por IA. Conserva los avisos de terceros.
+El parche añade sombras en cascada, niebla y colores de vértices a Meshlet. Corrige la profundidad de MultiMesh, la geometría reflejada y la oclusión Hi-Z.
+
+Descomprime el editor de Windows. Abre una copia del proyecto. Como alternativa, compila con los comandos de PowerShell indicados abajo. Las pruebas requieren Vulkan y rasterización por hardware.
+
+Incluye contenido generado por IA. Conserva los avisos de terceros.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Meshlet에 계단식 그림자, 안개 및 정점 색상을 추가하고 MultiMesh 깊이, 반전된 기하 구조 및 Hi-Z 가림을 수정합니다. Windows 편집기의 압축을 풀고 프로젝트 사본을 열거나 아래 PowerShell 명령으로 빌드하세요. 테스트에는 Vulkan과 하드웨어 래스터화가 필요합니다. AI 생성 콘텐츠가 포함되어 있습니다. 제삼자 고지를 유지하세요.
+이 패치는 Meshlet에 캐스케이드 그림자, 안개 및 정점 색상을 추가합니다. MultiMesh 깊이, 반전된 기하 구조 및 Hi-Z 가림을 수정합니다.
+
+Windows 편집기의 압축을 푸세요. 편집기에서 프로젝트 사본을 여세요. 또는 아래 PowerShell 명령으로 빌드하세요. 테스트에는 Vulkan과 하드웨어 래스터화가 필요합니다.
+
+AI 생성 콘텐츠가 포함되어 있습니다. 제삼자 고지를 유지하세요.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 

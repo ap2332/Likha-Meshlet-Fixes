@@ -2,7 +2,11 @@
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
-Ombre a cascata, nebbia e colori dei vertici per Meshlet. Corregge profondità MultiMesh, geometrie specchiate e occlusione Hi-Z. Estrai l’editor Windows e apri una copia del progetto o compila con PowerShell. I test richiedono Vulkan e rasterizzazione hardware. Include contenuti generati con IA. Conserva gli avvisi di terzi.
+La patch aggiunge a Meshlet ombre a cascata, nebbia e colori dei vertici. Corregge la profondità MultiMesh, le geometrie specchiate e l’occlusione Hi-Z.
+
+Estrai l’editor Windows. Apri una copia del progetto. In alternativa, compila con i comandi PowerShell seguenti. I test richiedono Vulkan e la rasterizzazione hardware.
+
+Include contenuti generati con IA. Conserva gli avvisi di terzi.
 
 Git · MSVC 2022 · Python 3.12 · PowerShell 7
 
