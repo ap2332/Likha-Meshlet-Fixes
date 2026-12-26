@@ -1,4 +1,6 @@
-# Likha Meshlet Fixes · 1.0.0
+# ![2332's Likha Meshlet Fixes](docs/assets/2332s-likha-meshlet-fixes.svg)
+
+**1.0.0**
 
 [繁體中文](docs/README.zh-TW.md) · [简体中文](docs/README.zh-CN.md) · [Español](docs/README.es.md) · [Deutsch](docs/README.de.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md) · [Français](docs/README.fr.md) · [Português](docs/README.pt.md) · [Русский](docs/README.ru.md) · [Italiano](docs/README.it.md) · [Bahasa Indonesia](docs/README.id.md)
 

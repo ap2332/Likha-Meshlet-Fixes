@@ -1,4 +1,6 @@
-# Likha Meshlet Fixes · 한국어
+# ![2332's Likha Meshlet Fixes](assets/2332s-likha-meshlet-fixes.svg)
+
+**한국어**
 
 [English](../README.md) · [Windows x64](https://github.com/ap2332/Likha-Meshlet-Fixes/releases/latest) · Likha a5689e7 · Forward+ · Vulkan
 
